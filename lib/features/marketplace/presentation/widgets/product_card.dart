@@ -92,6 +92,22 @@ class ProductCard extends ConsumerWidget {
     }
   }
 
+  // Buyer-facing quality signal, by request: a plain freshness word
+  // instead of the internal stage name ("near_spoilage"), so a buyer
+  // reads "Near Spoilage" rather than a code identifier.
+  String _freshnessLabel(String? stage) {
+    switch (stage) {
+      case 'near_spoilage':
+        return 'Near Spoilage';
+      case 'critical':
+        return 'Critical';
+      case 'expired':
+        return 'Expired';
+      default:
+        return 'Fresh';
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(appStringsProvider);
@@ -172,18 +188,33 @@ class ProductCard extends ConsumerWidget {
                               fontFamily: 'DMSans')),
                     ),
                   ),
+                // Shows on every perishable listing, not just a
+                // degraded one -- a buyer should be able to read the
+                // current quality signal either way ("Fresh 92%" is as
+                // informative as "Critical 18%"). Pulls spoilage_stage/
+                // spoilage_remaining_pct straight from the marketplace
+                // list query, which already reads product_spoilage_status
+                // (a live view, recomputed on every request) -- so this
+                // reflects the same continuously-updating number every
+                // time the card is rebuilt, with no separate polling.
                 if (product.spoilageStage != null &&
-                    product.spoilageStage != 'fresh')
+                    product.spoilageRemainingPct != null)
                   Positioned(
                     top: AppSpacing.sm,
                     right: AppSpacing.sm,
                     child: Container(
-                      width: 10,
-                      height: 10,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                           color: _spoilageColor(product.spoilageStage),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2)),
+                          borderRadius: BorderRadius.circular(AppRadius.pill)),
+                      child: Text(
+                          '${_freshnessLabel(product.spoilageStage)} · ${(product.spoilageRemainingPct! * 100).toStringAsFixed(0)}%',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'DMSans')),
                     ),
                   ),
                 if (!isSoldOut && !isOwnListing)

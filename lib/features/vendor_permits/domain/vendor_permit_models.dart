@@ -24,9 +24,31 @@ class BusinessPermitType {
       );
 }
 
+/// POST /'s own immediate result -- submissions are decided
+/// automatically now (approved/rejected), never left pending, so the
+/// submission screen needs to know which one happened right away
+/// rather than just "it was submitted."
+class BusinessPermitSubmitResult {
+  const BusinessPermitSubmitResult(
+      {required this.approved, required this.message, this.rejectionReason});
+  final bool approved;
+  final String message;
+  final String? rejectionReason;
+
+  factory BusinessPermitSubmitResult.fromJson(Map<String, dynamic> body) {
+    final data = body['data'] as Map<String, dynamic>?;
+    return BusinessPermitSubmitResult(
+      approved: data?['status'] == 'approved',
+      message: body['message'] as String? ?? '',
+      rejectionReason: data?['rejection_reason'] as String?,
+    );
+  }
+}
+
 class VendorPermitSubmission {
   const VendorPermitSubmission({
     required this.id,
+    this.fullName,
     required this.permitType,
     required this.permitNumber,
     required this.businessName,
@@ -43,6 +65,10 @@ class VendorPermitSubmission {
   });
 
   final String id;
+  /// The owner/officer full name the vendor typed in, as printed on
+  /// the document -- compared against demo_registered_vendor_registry's
+  /// own full_name at submission time (routes/vendorPermits.js POST /).
+  final String? fullName;
   final String permitType;
   final String permitNumber;
   final String businessName;
@@ -76,6 +102,7 @@ class VendorPermitSubmission {
   factory VendorPermitSubmission.fromJson(Map<String, dynamic> json) =>
       VendorPermitSubmission(
         id: json['id'] as String,
+        fullName: json['full_name'] as String?,
         permitType: json['permit_type'] as String,
         permitNumber: json['permit_number'] as String,
         businessName: json['business_name'] as String,
@@ -105,6 +132,7 @@ class AdminVendorPermitRow {
     required this.id,
     required this.vendorId,
     required this.vendorName,
+    this.submittedFullName,
     required this.permitType,
     required this.permitTypeLabel,
     required this.permitNumber,
@@ -124,6 +152,10 @@ class AdminVendorPermitRow {
   final String id;
   final String vendorId;
   final String vendorName;
+  /// The full name the vendor typed on THIS submission -- compared
+  /// against the registry automatically at submission time; shown here
+  /// only as audit visibility, not something the admin acts on anymore.
+  final String? submittedFullName;
   final String permitType;
   final String permitTypeLabel;
   final String permitNumber;
@@ -146,6 +178,7 @@ class AdminVendorPermitRow {
         id: json['id'] as String,
         vendorId: json['vendor_id'] as String,
         vendorName: json['vendor_name'] as String,
+        submittedFullName: json['submitted_full_name'] as String?,
         permitType: json['permit_type'] as String,
         permitTypeLabel: json['permit_type_label'] as String,
         permitNumber: json['permit_number'] as String,
@@ -175,6 +208,7 @@ class AdminVendorPermitRow {
 class DemoRegisteredVendor {
   const DemoRegisteredVendor({
     required this.businessName,
+    this.fullName,
     required this.permitType,
     required this.permitNumber,
     this.tin,
@@ -185,15 +219,18 @@ class DemoRegisteredVendor {
   });
 
   final String businessName;
+  /// The registered owner/officer name a matching submission must also
+  /// supply -- one of the six fields POST /vendor-permits now compares
+  /// automatically (routes/vendorPermits.js).
+  final String? fullName;
   final String permitType;
   final String permitNumber;
   final String? tin;
   final String? businessAddress;
-  /// Added alongside [expiryDate], by explicit request, when the
-  /// admin review match moved off (permitType, permitNumber) onto
-  /// (permitNumber, tin, dateIssued, expiryDate) -- businessName and
-  /// businessAddress are shown for the admin's own eyes but
-  /// deliberately play no part in the match itself.
+  /// By explicit request, the automatic match now compares full_name +
+  /// permit_type + permit_number + tin + dateIssued + expiryDate, all
+  /// six -- businessName and businessAddress are shown for the admin's
+  /// own eyes but deliberately play no part in the match itself.
   final DateTime? dateIssued;
   final DateTime? expiryDate;
   final String note;
@@ -201,6 +238,7 @@ class DemoRegisteredVendor {
   factory DemoRegisteredVendor.fromJson(Map<String, dynamic> json) =>
       DemoRegisteredVendor(
         businessName: json['business_name'] as String,
+        fullName: json['full_name'] as String?,
         permitType: json['permit_type'] as String,
         permitNumber: json['permit_number'] as String,
         tin: json['tin'] as String?,

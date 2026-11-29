@@ -28,7 +28,8 @@ class VendorPermitsRepository {
         .toList();
   }
 
-  Future<void> submit({
+  Future<BusinessPermitSubmitResult> submit({
+    required String fullName,
     required String permitType,
     required String permitNumber,
     required String businessName,
@@ -40,6 +41,7 @@ class VendorPermitsRepository {
     required String documentPath,
   }) async {
     final formData = FormData.fromMap({
+      'full_name': fullName,
       'permit_type': permitType,
       'permit_number': permitNumber,
       'business_name': businessName,
@@ -51,7 +53,9 @@ class VendorPermitsRepository {
         'expiry_date': expiryDate.toIso8601String().split('T').first,
       'document': await MultipartFile.fromFile(documentPath),
     });
-    await _client.dio.post(ApiEndpoints.vendorPermitsSubmit, data: formData);
+    final response =
+        await _client.dio.post(ApiEndpoints.vendorPermitsSubmit, data: formData);
+    return BusinessPermitSubmitResult.fromJson(response.data as Map<String, dynamic>);
   }
 
   // ── Admin review ────────────────────────────────────────────────

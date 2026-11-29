@@ -1,32 +1,33 @@
 // lib/admin_web/presentation/vendor_permits/admin_vendor_permits_screen.dart
 //
-// The review queue for routes/vendorPermits.js's business-permit
-// submissions -- same manual-review pattern as KYC Route B.
+// REVERSED, BY EXPLICIT REQUEST: this used to be the manual review
+// queue for routes/vendorPermits.js's business-permit submissions --
+// now every submission is decided automatically, immediately, at the
+// moment it's sent (see that file's own POST / comment), so this
+// screen's real job is AUDIT visibility, not a to-do queue. Defaults to
+// showing every submission (status: 'all'), most recent first, with
+// its already-decided outcome -- not just the ones still 'pending'
+// (which, under the new flow, is normally none at all).
 //
-// The detail dialog uses the SAME two-column "Submitted by the user"
-// / "On record" layout admin_recovery_detail_dialog.dart already
-// established for account recovery, rather than a flat labeled dump
-// of the reference table -- by explicit request: the reference row
-// shown is only ever demo_registered_vendor_registry's data (see that
-// table's own migration comment), but the admin screen itself no
-// longer calls that out in its copy; which rows are real is explained
-// outside the app, not by on-screen disclaimer text.
+// The detail dialog still uses the two-column "Submitted by the user"
+// / "On record" layout admin_recovery_detail_dialog.dart established
+// for account recovery -- the reference row shown is only ever
+// demo_registered_vendor_registry's data (see that table's own
+// migration comment), but the admin screen itself doesn't call that
+// out in its copy; which rows are real is explained outside the app.
 //
 // REAL BUG FOUND AND FIXED, history worth keeping: this originally
 // matched a reference row by permit_type alone, so "On record" showed
 // an unrelated demo business under every submission of that type --
 // looking like a verified match when it wasn't one. Fixed to match on
-// permit_number (then widened to also require permit_type, since
-// permit numbers are only unique within a type). BY EXPLICIT REQUEST,
-// the match now runs on a 4-field identity instead: permit number,
-// TIN, date issued, and expiry date together -- business name and
+// permit_number (then widened to permit_type + permit_number, then to
+// a 4-field identity, now six -- full_name, permit_type, permit_number,
+// TIN, date_issued, expiry_date together, the exact fields POST /
+// itself now compares to decide approve/reject). Business name and
 // business address are shown to the admin for their own eyes but
-// deliberately play no part in the match. If nothing in the small
-// demo registry matches all four, "No matching on-record reference
-// found" is shown instead of a misleadingly unrelated row. There is
-// also no auto-approval of any kind here or anywhere in this flow --
-// that was tried once and explicitly reverted; every submission
-// always goes to manual admin review with the document photo.
+// deliberately play no part in the match. The Approve/Reject buttons
+// below are only shown for the rare row that is somehow still
+// 'pending' -- an admin override, not the normal path anymore.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,8 +38,8 @@ import '../widgets/admin_queue_scaffold.dart';
 import '../widgets/admin_decision_dialogs.dart';
 
 final _vendorPermitQueueProvider =
-    FutureProvider.autoDispose<List<AdminVendorPermitRow>>(
-        (ref) => ref.watch(vendorPermitsRepositoryProvider).getAdminQueue());
+    FutureProvider.autoDispose<List<AdminVendorPermitRow>>((ref) =>
+        ref.watch(vendorPermitsRepositoryProvider).getAdminQueue(status: 'all'));
 
 class AdminVendorPermitsScreen extends ConsumerWidget {
   const AdminVendorPermitsScreen({super.key});
@@ -51,23 +52,27 @@ class AdminVendorPermitsScreen extends ConsumerWidget {
       title: 'Vendor Business Permits',
       subtitle:
           'Proof of a real registered business, required before a Vendor '
-          'account can list products. Every submission is manually '
-          'reviewed -- there is no automated registry check.',
+          'account can list products. Decided automatically on submission '
+          '-- full name, permit type, permit number, TIN, date issued, and '
+          'expiry date all have to match a record. Shown here for audit, '
+          'not for review.',
       asyncItems: queueAsync,
       onRetry: () => ref.invalidate(_vendorPermitQueueProvider),
-      emptyLabel: 'No business permit submissions awaiting review.',
-      columns: const ['Vendor', 'Business Name', 'Permit Type', 'Permit #', 'Expiry', 'Filed'],
+      emptyLabel: 'No business permit submissions yet.',
+      columns: const ['Vendor', 'Business Name', 'Permit Type', 'Permit #', 'Status', 'Filed'],
       rowCells: (item) => [
         Text(item.vendorName),
         Text(item.businessName),
         Text(item.permitTypeLabel),
         Text(item.permitNumber),
-        item.expiryDate == null
-            ? const Text('—')
-            : Text(_fmt(item.expiryDate!),
-                style: item.isExpired
-                    ? const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)
-                    : null),
+        Text(item.status,
+            style: TextStyle(
+                color: item.status == 'approved'
+                    ? AppColors.statusSuccessFg
+                    : item.status == 'rejected'
+                        ? AppColors.error
+                        : null,
+                fontWeight: FontWeight.bold)),
         Text(_fmt(item.submittedAt)),
       ],
       onOpen: (item) => showDialog(
@@ -129,19 +134,26 @@ class _VendorPermitDetailDialogState
     try {
       final registry = await repo.getDemoRegistry();
       // REAL CHANGE, BY EXPLICIT REQUEST: the match moved off
-      // (permitType, permitNumber) onto a 4-field identity --
-      // permit number, TIN, date issued, and expiry date.
-      // businessName/businessAddress are shown to the admin for their
-      // own eyes but deliberately play no part in the match itself.
-      // All four must agree, including a null expiry_date on both
-      // sides counting as equal (a document with no printed expiry,
-      // e.g. a BIR Form 2303, genuinely has none on either side, not a
-      // mismatch).
+      // (permitType, permitNumber) onto a 4-field identity, now a
+      // 6-field one -- full name, permit number, TIN, date issued, and
+      // expiry date, plus permit type itself. businessName/
+      // businessAddress are shown to the admin for their own eyes but
+      // deliberately play no part in the match itself. This mirrors
+      // routes/vendorPermits.js POST /'s own match exactly, so what
+      // this dialog shows as "On record" is the same row (or lack of
+      // one) that already decided this submission automatically --
+      // null expiry_date on both sides counts as equal (a document
+      // with no printed expiry, e.g. a BIR Form 2303, genuinely has
+      // none on either side, not a mismatch).
+      final submittedName = widget.row.submittedFullName?.trim().toLowerCase();
       final submittedNumber = widget.row.permitNumber.trim().toLowerCase();
       final submittedTin = widget.row.tin?.trim().toLowerCase();
       for (final v in registry) {
+        final vName = v.fullName?.trim().toLowerCase();
         final vTin = v.tin?.trim().toLowerCase();
         if (submittedNumber.isNotEmpty &&
+            vName == submittedName &&
+            v.permitType == widget.row.permitType &&
             v.permitNumber.trim().toLowerCase() == submittedNumber &&
             vTin == submittedTin &&
             v.dateIssued == widget.row.dateIssued &&
@@ -255,6 +267,7 @@ class _VendorPermitDetailDialogState
                               child: _ColumnCard(
                                 title: 'Submitted by the user',
                                 fields: {
+                                  'Full name': row.submittedFullName ?? _notProvided,
                                   'Business name': row.businessName,
                                   'Permit type': row.permitTypeLabel,
                                   'Permit number': row.permitNumber,
@@ -288,7 +301,7 @@ class _VendorPermitDetailDialogState
                                           const SizedBox(height: AppSpacing.sm),
                                           Text(
                                             'No matching on-record reference found for permit number "${row.permitNumber}" '
-                                            '(matched on permit number, TIN, date issued, and expiry date together).',
+                                            '(matched on full name, permit type, permit number, TIN, date issued, and expiry date together).',
                                             style: AppTypography.bodySmall,
                                           ),
                                         ],
@@ -297,6 +310,7 @@ class _VendorPermitDetailDialogState
                                   : _ColumnCard(
                                       title: 'On record',
                                       fields: {
+                                        'Full name': ref_.fullName ?? '—',
                                         'Business name': ref_.businessName,
                                         'Permit type': row.permitTypeLabel,
                                         'Permit number': ref_.permitNumber,
@@ -320,31 +334,49 @@ class _VendorPermitDetailDialogState
                       Text(_error!, style: const TextStyle(color: AppColors.error)),
                     ],
                     const SizedBox(height: AppSpacing.md),
-                    Row(children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final note = await showNoteDialog(
-                              context: context,
-                              title: 'Reject Submission',
-                              label: 'Reason shown to the vendor',
-                            );
-                            if (note != null) {
-                              await _decide(approve: false, rejectionReason: note);
-                            }
-                          },
-                          style: OutlinedButton.styleFrom(foregroundColor: AppColors.error),
-                          child: const Text('Reject'),
+                    if (row.status == 'pending')
+                      Row(children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              final note = await showNoteDialog(
+                                context: context,
+                                title: 'Reject Submission',
+                                label: 'Reason shown to the vendor',
+                              );
+                              if (note != null) {
+                                await _decide(approve: false, rejectionReason: note);
+                              }
+                            },
+                            style: OutlinedButton.styleFrom(foregroundColor: AppColors.error),
+                            child: const Text('Reject'),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: () => _decide(approve: true),
+                            child: const Text('Approve (override)'),
+                          ),
+                        ),
+                      ])
+                    else
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: row.status == 'approved'
+                              ? AppColors.statusSuccessFg.withValues(alpha: 0.1)
+                              : AppColors.error.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Text(
+                          row.status == 'approved'
+                              ? 'Decided automatically: approved.'
+                              : 'Decided automatically: rejected. ${row.rejectionReason ?? ''}',
+                          style: AppTypography.bodySmall,
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () => _decide(approve: true),
-                          child: const Text('Approve'),
-                        ),
-                      ),
-                    ]),
                   ],
                 ),
         ),

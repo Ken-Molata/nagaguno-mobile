@@ -20,6 +20,9 @@ import '../../../core/networking/api_client.dart';
 import '../../../core/localization/app_strings.dart';
 import '../../authentication/application/auth_controller.dart';
 import '../../vendor_permits/presentation/business_permit_submission_screen.dart';
+import '../../kyc/presentation/kyc_screen.dart';
+import '../../kyc/application/kyc_status_provider.dart';
+import '../../kyc/domain/kyc_models.dart';
 import '../data/preferences_repository.dart';
 import '../domain/preferences.dart';
 
@@ -34,8 +37,16 @@ class OnboardingFlowScreen extends ConsumerStatefulWidget {
 }
 
 class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
-  // 0 = welcome, 1 = categories, 2 = discovery (buyer only),
-  // 3 = business permit (vendor only), 4 = completion.
+  // 0 = welcome, 1 = categories, 2 = discovery (buyer only) / identity
+  // verification gate (vendor only), 3 = business permit (vendor
+  // only -- now reachable only once step 2 reports KYC approved),
+  // 4 = completion.
+  //
+  // By explicit request: a Vendor's journey is now two sequential
+  // checks, not two independent ones -- identity (KYC) first, business
+  // legitimacy (the permit) second, since the permit's own automatic
+  // match (see business_permit_submission_screen.dart) assumes the
+  // person behind the account has already been confirmed real.
   int _step = 0;
   final Set<String> _selectedCategories = {};
   String? _pricePreference;
@@ -56,8 +67,9 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
         // Vendor accounts resell produce rather than selling what they
         // grow themselves (routes/vendorPermits.js's own reasoning) --
         // ask for proof of a real registered business before they can
-        // start listing, right alongside KYC verification.
-        setState(() => _step = 3);
+        // start listing. Routed through the identity gate first (step
+        // 2), not straight to the permit step -- see _buildIdentityGate.
+        setState(() => _step = 2);
         return;
       }
       _submitAndFinish(); // farmer skips straight to completion
@@ -95,12 +107,12 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
         child: switch (_step) {
           0 => _buildWelcome(s),
           1 => _buildCategorySelection(s),
-          2 => _buildDiscoveryPreferences(s),
-          // allowSkip: false -- see that parameter's own doc comment.
-          // A Vendor must at least submit (not necessarily be approved
-          // yet) before onboarding can finish, same restriction KYC
-          // already carries at the action level (requireVerified on
-          // routes/products.js, routes/agreement.js).
+          2 => _isVendor ? _buildIdentityGate(s) : _buildDiscoveryPreferences(s),
+          // Reached only once _buildIdentityGate has confirmed KYC is
+          // approved (it advances _step itself) -- the permit's own
+          // automatic match is immediate from here, approved or
+          // rejected on submission, never "pending" (see
+          // business_permit_submission_screen.dart).
           3 => BusinessPermitSubmissionScreen(
               onDone: _submitAndFinish, allowSkip: false),
           _ => _buildCompletion(s),
@@ -227,6 +239,119 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: AppColors.accent))
                 : Text(s.continueLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Step 2 for a Vendor: blocks the business permit step until KYC is
+  // actually approved, not merely submitted -- the permit step's own
+  // automatic match (business_permit_submission_screen.dart) assumes
+  // the account already belongs to a confirmed real person, so the
+  // order matters, not just that both eventually happen.
+  Widget _buildIdentityGate(AppStrings s) {
+    final isVerified = ref.watch(isVerifiedProvider);
+    if (isVerified) {
+      // Already verified (e.g. re-entering onboarding after KYC was
+      // approved mid-session, or a returning user) -- nothing to show,
+      // advance straight through.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _step == 2) setState(() => _step = 3);
+      });
+      return const Center(child: CircularProgressIndicator());
+    }
+    final kycAsync = ref.watch(kycStatusProvider);
+    return kycAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (_, __) => _buildIdentityGateStart(s, null),
+      data: (status) => status.status == KycStatus.pending
+          ? _buildIdentityGatePending(s)
+          : _buildIdentityGateStart(s, status),
+    );
+  }
+
+  Future<void> _openKycThenRecheck() async {
+    await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const KycScreen()));
+    if (!mounted) return;
+    // The push may have just gotten a submission in (or, for a Route A
+    // Didit flow that already finished, an approval) -- re-read both
+    // the detailed status and the account's own isVerified flag rather
+    // than trusting whatever either provider cached before the push.
+    ref.invalidate(kycStatusProvider);
+    await ref.read(authControllerProvider.notifier).refreshUser();
+  }
+
+  Widget _buildIdentityGateStart(AppStrings s, KycSubmissionStatus? status) {
+    final isRejected = status?.status == KycStatus.rejected ||
+        status?.status == KycStatus.resubmissionRequired;
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Icon(Icons.badge_outlined,
+              size: 56, color: AppColors.primary),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+              isRejected
+                  ? 'Identity verification needs another look'
+                  : 'First, let\'s verify it\'s really you',
+              style: AppTypography.h1,
+              textAlign: TextAlign.center),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+              isRejected
+                  ? (status?.rejectionReason ??
+                      'Your previous submission wasn\'t approved. Please resubmit.')
+                  : 'Selling as a Vendor starts with confirming your identity. Your business permit step comes right after this is approved.',
+              textAlign: TextAlign.center,
+              style: AppTypography.body),
+          const SizedBox(height: AppSpacing.xl),
+          ElevatedButton(
+              onPressed: _openKycThenRecheck,
+              child: Text(isRejected ? 'Resubmit identity verification' : 'Verify my identity')),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton(
+            onPressed: () => context.go('/home'),
+            child: Text(s.setUpLater),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIdentityGatePending(AppStrings s) {
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Icon(Icons.hourglass_top_outlined,
+              size: 56, color: AppColors.primary),
+          const SizedBox(height: AppSpacing.md),
+          const Text('Your identity verification is under review',
+              style: AppTypography.h1, textAlign: TextAlign.center),
+          const SizedBox(height: AppSpacing.xs),
+          const Text(
+              'This can take a moment. Once it\'s approved, come back here to finish submitting your business permit -- you can pick up right where you left off.',
+              textAlign: TextAlign.center,
+              style: AppTypography.body),
+          const SizedBox(height: AppSpacing.xl),
+          OutlinedButton(
+            onPressed: () async {
+              ref.invalidate(kycStatusProvider);
+              await ref.read(authControllerProvider.notifier).refreshUser();
+            },
+            child: const Text('Check again'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton(
+            onPressed: () => context.go('/home'),
+            child: Text(s.setUpLater),
           ),
         ],
       ),

@@ -3,8 +3,9 @@
 // The Vendor-only business-permit submission form -- see
 // routes/vendorPermits.js's own header for why this exists separately
 // from KYC. Reached from onboarding_flow_screen.dart for a new Vendor
-// account, and reusable as a standalone route for resubmission after a
-// rejection.
+// account (only after that flow's own identity-verification gate
+// confirms KYC is approved), and reusable as a standalone route for
+// resubmission after a rejection.
 //
 // Fields beyond business name/permit type/permit number/photo (TIN,
 // business address, issuing authority, date issued, expiry date) were
@@ -15,6 +16,13 @@
 // match across documents; every real DTI/Mayor's/BIR/SEC document
 // itself names an issuing office, an issue date, and -- except BIR's
 // Form 2303 -- an expiry date).
+//
+// full_name (BY EXPLICIT REQUEST) and the immediate approve/reject
+// result are new: the submission is decided automatically, the moment
+// it's sent, against demo_registered_vendor_registry's six fields --
+// see routes/vendorPermits.js POST /'s own comment for the match
+// itself, and migrations/066_business_permit_auto_match_full_name.sql
+// for the schema change.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +71,7 @@ class BusinessPermitSubmissionScreen extends ConsumerStatefulWidget {
 
 class _BusinessPermitSubmissionScreenState
     extends ConsumerState<BusinessPermitSubmissionScreen> {
+  final _fullNameController = TextEditingController();
   final _businessNameController = TextEditingController();
   final _permitNumberController = TextEditingController();
   final _tinController = TextEditingController();
@@ -75,8 +84,17 @@ class _BusinessPermitSubmissionScreenState
   bool _submitting = false;
   String? _error;
 
+  /// Set only when the automatic match comes back rejected -- distinct
+  /// from [_error] (a real request failure) and from
+  /// [widget.rejectionReason] (a PRIOR submission's reason, passed in
+  /// from outside): this one is this attempt's own outcome, shown
+  /// immediately so the vendor can fix a field and resubmit right here
+  /// without leaving the screen.
+  String? _autoRejectionReason;
+
   @override
   void dispose() {
+    _fullNameController.dispose();
     _businessNameController.dispose();
     _permitNumberController.dispose();
     _tinController.dispose();
@@ -119,6 +137,7 @@ class _BusinessPermitSubmissionScreenState
 
   bool get _canSubmit =>
       !_submitting &&
+      _fullNameController.text.trim().isNotEmpty &&
       _businessNameController.text.trim().isNotEmpty &&
       _permitNumberController.text.trim().isNotEmpty &&
       _tinController.text.trim().isNotEmpty &&
@@ -132,9 +151,11 @@ class _BusinessPermitSubmissionScreenState
     setState(() {
       _submitting = true;
       _error = null;
+      _autoRejectionReason = null;
     });
     try {
-      await ref.read(vendorPermitsRepositoryProvider).submit(
+      final result = await ref.read(vendorPermitsRepositoryProvider).submit(
+            fullName: _fullNameController.text.trim(),
             permitType: _permitType!,
             permitNumber: _permitNumberController.text.trim(),
             businessName: _businessNameController.text.trim(),
@@ -147,10 +168,18 @@ class _BusinessPermitSubmissionScreenState
           );
       if (!mounted) return;
       ref.invalidate(myVendorPermitSubmissionsProvider);
-      if (widget.onDone != null) {
-        widget.onDone!();
+      if (result.approved) {
+        if (widget.onDone != null) {
+          widget.onDone!();
+        } else {
+          Navigator.of(context).pop(true);
+        }
       } else {
-        Navigator.of(context).pop(true);
+        // Not approved -- stay on this screen with the reason shown
+        // right above the form, same spot a PRIOR rejection's reason
+        // already shows, so the vendor can fix a field and resubmit
+        // immediately rather than being bounced out.
+        setState(() => _autoRejectionReason = result.rejectionReason ?? result.message);
       }
     } catch (e) {
       setState(() => _error = friendlyErrorMessage(e));
@@ -176,7 +205,7 @@ class _BusinessPermitSubmissionScreenState
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            if (widget.rejectionReason != null) ...[
+            if (_autoRejectionReason != null || widget.rejectionReason != null) ...[
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(AppSpacing.md),
@@ -188,10 +217,14 @@ class _BusinessPermitSubmissionScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Your previous submission was not approved',
+                    Text(
+                        _autoRejectionReason != null
+                            ? 'Not approved'
+                            : 'Your previous submission was not approved',
                         style: AppTypography.label.copyWith(color: AppColors.error)),
                     const SizedBox(height: AppSpacing.xs),
-                    Text(widget.rejectionReason!, style: AppTypography.bodySmall),
+                    Text(_autoRejectionReason ?? widget.rejectionReason!,
+                        style: AppTypography.bodySmall),
                   ],
                 ),
               ),
@@ -200,11 +233,24 @@ class _BusinessPermitSubmissionScreenState
             Text(
               'Vendors resell produce rather than selling what they grow '
               'themselves, so we ask for proof of a real registered '
-              'business. An admin reviews every submission -- this is '
-              'not automatic.',
+              'business. This is checked automatically against our '
+              'records the moment you submit -- every field below has '
+              'to match exactly, so enter them exactly as printed on '
+              'your document.',
               style: AppTypography.bodySmall,
             ),
             const SizedBox(height: AppSpacing.lg),
+            Text('Full Name (as printed on the document)', style: AppTypography.label),
+            const SizedBox(height: AppSpacing.xs),
+            TextField(
+              controller: _fullNameController,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'e.g. Juan Dela Cruz',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             Text('Business / Shop Name', style: AppTypography.label),
             const SizedBox(height: AppSpacing.xs),
             TextField(
@@ -387,7 +433,7 @@ class _BusinessPermitSubmissionScreenState
                       width: 20,
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: AppColors.accent))
-                  : const Text('Submit for Review'),
+                  : const Text('Submit'),
             ),
             const SizedBox(height: AppSpacing.sm),
             if (widget.onDone != null && widget.allowSkip)
