@@ -334,6 +334,14 @@ class _VendorPermitDetailDialogState
                       Text(_error!, style: const TextStyle(color: AppColors.error)),
                     ],
                     const SizedBox(height: AppSpacing.md),
+                    // BY EXPLICIT REQUEST: the admin's real backstop for
+                    // an automatic decision -- the document photo
+                    // (loaded above) is exactly what they'd be looking
+                    // at to decide this is warranted. 'pending' is kept
+                    // only as a rare-edge-case path (nothing in the
+                    // normal flow leaves a row pending anymore); the
+                    // real everyday actions are revoking an approval or
+                    // overriding an automatic rejection.
                     if (row.status == 'pending')
                       Row(children: [
                         Expanded(
@@ -360,7 +368,7 @@ class _VendorPermitDetailDialogState
                           ),
                         ),
                       ])
-                    else
+                    else ...[
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(AppSpacing.sm),
@@ -377,6 +385,34 @@ class _VendorPermitDetailDialogState
                           style: AppTypography.bodySmall,
                         ),
                       ),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (row.status == 'approved')
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              final note = await showNoteDialog(
+                                context: context,
+                                title: 'Revoke Approval',
+                                label: 'Reason shown to the vendor',
+                              );
+                              if (note != null) {
+                                await _decide(approve: false, rejectionReason: note);
+                              }
+                            },
+                            style: OutlinedButton.styleFrom(foregroundColor: AppColors.error),
+                            child: const Text('Revoke Approval'),
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () => _decide(approve: true),
+                            child: const Text('Approve Anyway (override)'),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
         ),
