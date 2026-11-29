@@ -233,10 +233,11 @@ class _BusinessPermitSubmissionScreenState
             Text(
               'Vendors resell produce rather than selling what they grow '
               'themselves, so we ask for proof of a real registered '
-              'business. This is checked automatically against our '
-              'records the moment you submit -- every field below has '
-              'to match exactly, so enter them exactly as printed on '
-              'your document.',
+              'business. The six fields below are checked automatically '
+              'against our records the moment you submit -- they have to '
+              'match exactly, so enter them exactly as printed on your '
+              'document. The photo itself isn\'t part of that automatic '
+              'check; it\'s kept on file for an admin to review if needed.',
               style: AppTypography.bodySmall,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -392,6 +393,11 @@ class _BusinessPermitSubmissionScreenState
             ),
             const SizedBox(height: AppSpacing.md),
             Text('Photo of the Document', style: AppTypography.label),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Kept on file for an admin to review -- not matched automatically.',
+              style: AppTypography.bodySmall,
+            ),
             const SizedBox(height: AppSpacing.xs),
             if (_photoPath != null)
               ClipRRect(
