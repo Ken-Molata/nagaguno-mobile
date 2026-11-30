@@ -92,6 +92,15 @@ class _BusinessPermitSubmissionScreenState
   /// without leaving the screen.
   String? _autoRejectionReason;
 
+  // REAL BUG FOUND AND FIXED, live-reported: an approved submission used
+  // to just call onDone()/pop() immediately -- no confirmation at all,
+  // while a rejected one gets a clear red box with the reason right
+  // above the form. A vendor whose permit auto-approved saw the screen
+  // silently vanish and had no way to tell it actually worked. Now shown
+  // the same way the CV-override and status screens already confirm a
+  // result: a plain message plus a Continue button, not an auto-dismiss.
+  bool _approved = false;
+
   @override
   void dispose() {
     _fullNameController.dispose();
@@ -169,11 +178,7 @@ class _BusinessPermitSubmissionScreenState
       if (!mounted) return;
       ref.invalidate(myVendorPermitSubmissionsProvider);
       if (result.approved) {
-        if (widget.onDone != null) {
-          widget.onDone!();
-        } else {
-          Navigator.of(context).pop(true);
-        }
+        setState(() => _approved = true);
       } else {
         // Not approved -- stay on this screen with the reason shown
         // right above the form, same spot a PRIOR rejection's reason
@@ -193,6 +198,52 @@ class _BusinessPermitSubmissionScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (_approved) {
+      return Scaffold(
+        backgroundColor: AppColors.backgroundStart,
+        appBar: AppBar(
+          title: const Text('Business Permit Verification'),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+        ),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.verified, size: 64, color: AppColors.statusSuccessFg),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Approved! Your business permit was verified automatically.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.h3,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'You can now list products and request bulk Smart Agreements.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  ElevatedButton(
+                    onPressed: () {
+                      if (widget.onDone != null) {
+                        widget.onDone!();
+                      } else {
+                        Navigator.of(context).pop(true);
+                      }
+                    },
+                    child: const Text('Continue'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final permitTypesAsync = ref.watch(businessPermitTypesProvider);
     return Scaffold(
       backgroundColor: AppColors.backgroundStart,
