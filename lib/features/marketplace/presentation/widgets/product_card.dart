@@ -190,31 +190,64 @@ class ProductCard extends ConsumerWidget {
                   ),
                 // Shows on every perishable listing, not just a
                 // degraded one -- a buyer should be able to read the
-                // current quality signal either way ("Fresh 92%" is as
-                // informative as "Critical 18%"). Pulls spoilage_stage/
+                // current quality signal either way ("Fresh" at 90% full
+                // is as informative as "Critical" at 15% full). The
+                // percentage itself is a filled bar, not printed text --
+                // see the widget below. Pulls spoilage_stage/
                 // spoilage_remaining_pct straight from the marketplace
                 // list query, which already reads product_spoilage_status
                 // (a live view, recomputed on every request) -- so this
                 // reflects the same continuously-updating number every
-                // time the card is rebuilt, with no separate polling.
+                // time the card is rebuilt, with no separate polling. The
+                // backend query itself also excludes a listing whose
+                // live-computed stage is already 'expired' (see
+                // routes/marketplace.js's own comment), so an expired
+                // listing should never actually reach this widget at all
+                // outside the hourly auto-hide job's own catch-up window.
                 if (product.spoilageStage != null &&
                     product.spoilageRemainingPct != null)
                   Positioned(
                     top: AppSpacing.sm,
                     right: AppSpacing.sm,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                          color: _spoilageColor(product.spoilageStage),
-                          borderRadius: BorderRadius.circular(AppRadius.pill)),
-                      child: Text(
-                          '${_freshnessLabel(product.spoilageStage)} · ${(product.spoilageRemainingPct! * 100).toStringAsFixed(0)}%',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'DMSans')),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                              color: _spoilageColor(product.spoilageStage),
+                              borderRadius: BorderRadius.circular(AppRadius.pill)),
+                          child: Text(_freshnessLabel(product.spoilageStage),
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  fontFamily: 'DMSans')),
+                        ),
+                        const SizedBox(height: 3),
+                        // The percentage itself reads as a filled bar, not
+                        // a number -- "92%" as text asks the buyer to do
+                        // the comparison themselves; a bar shows how much
+                        // is left at a glance, the same way a phone's own
+                        // battery indicator does.
+                        Container(
+                          width: 56,
+                          height: 5,
+                          decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(3)),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: product.spoilageRemainingPct!.clamp(0.0, 1.0),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                  color: _spoilageColor(product.spoilageStage),
+                                  borderRadius: BorderRadius.circular(3)),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 if (!isSoldOut && !isOwnListing)
