@@ -107,8 +107,11 @@ class _PhotoFreshnessCheckScreenState
       if (!identity.matches) {
         setState(() {
           _busy = false;
-          _error =
-              "This doesn't look like a photo of ${widget.matchedCrop}. Please take a clearer photo of this listing's own produce.";
+          _error = identity.isLowConfidence
+              ? "We couldn't clearly make out this photo -- it may be blurry, foggy, or too dark. "
+                  "Hold the camera steady, make sure the ${widget.matchedCrop.toLowerCase()} is in focus, "
+                  "and try again in better light."
+              : "This doesn't look like a photo of ${widget.matchedCrop}. Please take a clearer photo of this listing's own produce.";
         });
         return;
       }

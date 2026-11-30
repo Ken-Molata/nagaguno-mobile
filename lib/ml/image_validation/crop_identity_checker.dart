@@ -35,6 +35,17 @@ class CropIdentityResult {
   const CropIdentityResult({required this.matches, required this.topLabels});
   final bool matches;
   final List<String> topLabels;
+
+  // REAL BUG FOUND AND FIXED, live-reported: a blurry or foggy photo
+  // makes ML Kit return no labels at all above confidenceThreshold --
+  // not a wrong-crop labeling, a no-confident-labeling-at-all one. That
+  // used to surface as the exact same "this doesn't look like a photo
+  // of <crop>" message as a genuine species mismatch, which reads as
+  // the model flatly refusing to recognize a real, correctly-framed
+  // eggplant/tomato/etc, when the actual fix is just "retake it in
+  // better light/focus." topLabels.isEmpty is that case; a non-empty
+  // list that still didn't match a keyword is a real mismatch.
+  bool get isLowConfidence => topLabels.isEmpty;
 }
 
 class CropIdentityChecker {
