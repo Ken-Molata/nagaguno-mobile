@@ -38,15 +38,22 @@ class OnboardingFlowScreen extends ConsumerStatefulWidget {
 
 class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
   // 0 = welcome, 1 = categories, 2 = discovery (buyer only) / identity
-  // verification gate (vendor only), 3 = business permit (vendor
-  // only -- now reachable only once step 2 reports KYC approved),
+  // verification gate (farmer and vendor), 3 = business permit (farmer
+  // and vendor -- now reachable only once step 2 reports KYC approved),
   // 4 = completion.
   //
-  // By explicit request: a Vendor's journey is now two sequential
-  // checks, not two independent ones -- identity (KYC) first, business
-  // legitimacy (the permit) second, since the permit's own automatic
-  // match (see business_permit_submission_screen.dart) assumes the
-  // person behind the account has already been confirmed real.
+  // By explicit request: a Farmer or Vendor's journey is now two
+  // sequential checks, not two independent ones -- identity (KYC)
+  // first, business legitimacy (the permit) second, since the
+  // permit's own automatic match (see
+  // business_permit_submission_screen.dart) assumes the person behind
+  // the account has already been confirmed real. Farmer was added
+  // alongside Vendor here (both reuse the exact same registry match
+  // and vendor_business_permits table -- see routes/products.js's own
+  // requiresApprovedBusinessPermit comment for why no separate
+  // "farmer permit" type was introduced instead), closing the earlier
+  // asymmetry where a Farmer account faced no document check at all
+  // beyond personal KYC while a Vendor had to clear one.
   int _step = 0;
   final Set<String> _selectedCategories = {};
   String? _pricePreference;
@@ -54,8 +61,10 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
   bool _submitting = false;
 
   bool get _isBuyer => ref.read(authControllerProvider).user?.isBuyer ?? false;
-  bool get _isVendor =>
-      ref.read(authControllerProvider).user?.isVendor ?? false;
+  bool get _needsBusinessPermit {
+    final user = ref.read(authControllerProvider).user;
+    return (user?.isVendor ?? false) || (user?.isFarmer ?? false);
+  }
 
   void _next() {
     if (_step == 1) {
@@ -63,16 +72,17 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
         setState(() => _step = 2);
         return;
       }
-      if (_isVendor) {
-        // Vendor accounts resell produce rather than selling what they
-        // grow themselves (routes/vendorPermits.js's own reasoning) --
-        // ask for proof of a real registered business before they can
-        // start listing. Routed through the identity gate first (step
-        // 2), not straight to the permit step -- see _buildIdentityGate.
+      if (_needsBusinessPermit) {
+        // Farmer and Vendor accounts both need proof of a real
+        // registered business before they can start listing
+        // (routes/products.js's own requiresApprovedBusinessPermit
+        // comment has the full reasoning). Routed through the identity
+        // gate first (step 2), not straight to the permit step -- see
+        // _buildIdentityGate.
         setState(() => _step = 2);
         return;
       }
-      _submitAndFinish(); // farmer skips straight to completion
+      _submitAndFinish(); // buyer-only discovery path already handled above
       return;
     }
     setState(() => _step++);
@@ -107,7 +117,7 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
         child: switch (_step) {
           0 => _buildWelcome(s),
           1 => _buildCategorySelection(s),
-          2 => _isVendor ? _buildIdentityGate(s) : _buildDiscoveryPreferences(s),
+          2 => _needsBusinessPermit ? _buildIdentityGate(s) : _buildDiscoveryPreferences(s),
           // Reached only once _buildIdentityGate has confirmed KYC is
           // approved (it advances _step itself) -- the permit's own
           // automatic match is immediate from here, approved or

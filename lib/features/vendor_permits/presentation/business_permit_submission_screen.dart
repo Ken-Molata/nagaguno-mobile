@@ -1,11 +1,11 @@
 // lib/features/vendor_permits/presentation/business_permit_submission_screen.dart
 //
-// The Vendor-only business-permit submission form -- see
-// routes/vendorPermits.js's own header for why this exists separately
-// from KYC. Reached from onboarding_flow_screen.dart for a new Vendor
-// account (only after that flow's own identity-verification gate
-// confirms KYC is approved), and reusable as a standalone route for
-// resubmission after a rejection.
+// The business-permit submission form, for Farmer and Vendor accounts
+// -- see routes/vendorPermits.js's own header for why this exists
+// separately from KYC. Reached from onboarding_flow_screen.dart for a
+// new Farmer or Vendor account (only after that flow's own
+// identity-verification gate confirms KYC is approved), and reusable
+// as a standalone route for resubmission after a rejection.
 //
 // Fields beyond business name/permit type/permit number/photo (TIN,
 // business address, issuing authority, date issued, expiry date) were
@@ -51,17 +51,18 @@ class BusinessPermitSubmissionScreen extends ConsumerStatefulWidget {
   /// as KycSubmissionScreen already does for its own rejectionReason.
   final String? rejectionReason;
 
-  /// Onboarding passes false: a Vendor account cannot reach the rest
-  /// of the app (and therefore cannot list products or request bulk
-  /// agreements -- the two things an approved permit actually gates,
-  /// same restriction KYC already enforces alongside this one) without
-  /// at least SUBMITTING a permit first. Not waiting for admin approval
-  /// at this exact screen -- just not letting them skip past submitting
-  /// at all. The standalone /business-permit route (reached from
-  /// Profile, for a first submission after skipping was still possible
-  /// before this, or any later resubmission) keeps the default true --
-  /// a vendor already past onboarding can always navigate away and
-  /// come back without being forced to submit on every visit.
+  /// Onboarding passes false: a Farmer or Vendor account cannot reach
+  /// the rest of the app (and therefore cannot list products or
+  /// request bulk agreements -- the things an approved permit actually
+  /// gates, same restriction KYC already enforces alongside this one)
+  /// without at least SUBMITTING a permit first. Not waiting for admin
+  /// approval at this exact screen -- just not letting them skip past
+  /// submitting at all. The standalone /business-permit route (reached
+  /// from Profile, for a first submission after skipping was still
+  /// possible before this, or any later resubmission) keeps the
+  /// default true -- a seller already past onboarding can always
+  /// navigate away and come back without being forced to submit on
+  /// every visit.
   final bool allowSkip;
 
   @override
@@ -282,8 +283,8 @@ class _BusinessPermitSubmissionScreenState
               const SizedBox(height: AppSpacing.md),
             ],
             Text(
-              'Vendors resell produce rather than selling what they grow '
-              'themselves, so we ask for proof of a real registered '
+              'Before you can list products or request bulk Smart '
+              'Agreements, we ask for proof of a real registered '
               'business. The six fields below are checked automatically '
               'against our records the moment you submit -- they have to '
               'match exactly, so enter them exactly as printed on your '
