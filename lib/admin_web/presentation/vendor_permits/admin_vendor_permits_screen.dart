@@ -49,17 +49,17 @@ class AdminVendorPermitsScreen extends ConsumerWidget {
     final queueAsync = ref.watch(_vendorPermitQueueProvider);
 
     return AdminQueueScaffold<AdminVendorPermitRow>(
-      title: 'Vendor Business Permits',
+      title: 'Business Permits',
       subtitle:
-          'Proof of a real registered business, required before a Vendor '
-          'account can list products. Decided automatically on submission '
-          '-- full name, permit type, permit number, TIN, date issued, and '
-          'expiry date all have to match a record. Shown here for audit, '
-          'not for review.',
+          'Proof of a real registered business, required before a Farmer or '
+          'Vendor account can list products. Decided automatically on '
+          'submission -- full name, permit type, permit number, TIN, date '
+          'issued, and expiry date all have to match a record. Shown here '
+          'for audit, not for review.',
       asyncItems: queueAsync,
       onRetry: () => ref.invalidate(_vendorPermitQueueProvider),
       emptyLabel: 'No business permit submissions yet.',
-      columns: const ['Vendor', 'Business Name', 'Permit Type', 'Permit #', 'Status', 'Filed'],
+      columns: const ['Submitted by', 'Business Name', 'Permit Type', 'Permit #', 'Status', 'Filed'],
       rowCells: (item) => [
         Text(item.vendorName),
         Text(item.businessName),
